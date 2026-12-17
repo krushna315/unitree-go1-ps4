@@ -1,0 +1,2 @@
+# Optional: enables automatic PS4 <-> ROS 2/MQTT arbitration on port 1883
+paho-mqtt>=1.6.0
