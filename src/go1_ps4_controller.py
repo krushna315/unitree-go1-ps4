@@ -256,6 +256,7 @@ class Go1PS4Controller:
         self.MQTT_ACTIVE_TIMEOUT = 1.0   # Seconds after last MQTT cmd before PS4 resumes stance hold
         self.mqtt_client         = None
         self.mqtt_yield          = False
+        self.ps4_override_pub    = False
         self.pre_yield_mode      = "STAND"
         self.last_mqtt_cmd_t     = 0.0
         self.last_ps4_active_t   = 0.0
@@ -279,6 +280,7 @@ class Go1PS4Controller:
             def _on_connect(cli, userdata, flags, rc):
                 if rc == 0:
                     cli.subscribe([(t, 0) for t in self.MQTT_CONTROL_TOPICS])
+                    cli.publish("go1_ps4/override", "0", qos=0, retain=True)
                     logger.info("[MQTT] Auto-detect listener active on %s:%d (%s).",
                                 self.MQTT_BROKER, self.MQTT_PORT, ", ".join(self.MQTT_CONTROL_TOPICS))
                 else:
@@ -303,6 +305,7 @@ class Go1PS4Controller:
                     if len(msg.payload) > 0:
                         self.last_mqtt_cmd_t = now_m
 
+            client.will_set("go1_ps4/override", "0", qos=0, retain=True)
             client.on_connect = _on_connect
             client.on_message = _on_message
             client.connect_async(self.MQTT_BROKER, self.MQTT_PORT, keepalive=60)
@@ -986,6 +989,14 @@ class Go1PS4Controller:
                 low_bat = (1 <= self.battery_soc <= self.LOW_BAT_LIMIT)
                 should_yield = (mqtt_active and ps4_idle and (self.mode_state != "STAIRS") and (not low_bat))
 
+                desired_override = (not ps4_idle) or (self.mode_state == "STAIRS")
+                if desired_override != self.ps4_override_pub and self.mqtt_client:
+                    self.ps4_override_pub = desired_override
+                    try:
+                        self.mqtt_client.publish("go1_ps4/override", "1" if desired_override else "0", qos=0, retain=True)
+                    except Exception:
+                        pass
+
                 if should_yield and not self.mqtt_yield:
                     self.mqtt_yield = True
                     self.pre_yield_mode = self.mode_state
@@ -1371,6 +1382,7 @@ class Go1PS4Controller:
                     time.sleep(0.02)
             try:
                 if self.mqtt_client:
+                    self.mqtt_client.publish("go1_ps4/override", "0", qos=0, retain=True)
                     self.mqtt_client.loop_stop()
                     self.mqtt_client.disconnect()
             except Exception:
