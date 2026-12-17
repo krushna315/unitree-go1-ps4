@@ -256,6 +256,7 @@ class Go1PS4Controller:
         self.MQTT_ACTIVE_TIMEOUT = 1.0   # Seconds after last MQTT cmd before PS4 resumes stance hold
         self.mqtt_client         = None
         self.mqtt_yield          = False
+        self.pre_yield_mode      = "STAND"
         self.last_mqtt_cmd_t     = 0.0
         self.last_ps4_active_t   = 0.0
 
@@ -987,12 +988,20 @@ class Go1PS4Controller:
 
                 if should_yield and not self.mqtt_yield:
                     self.mqtt_yield = True
+                    self.pre_yield_mode = self.mode_state
                     self.cmd_vx = self.cmd_vy = self.cmd_vyaw = 0.0
                     self.stair_target_yaw = None
                     logger.info("[MQTT YIELD] ROS 2/MQTT command active — yielding UDP 8082 (touch PS4 anytime to override).")
                 elif not should_yield and self.mqtt_yield:
                     reason = "PS4 override" if not ps4_idle else ("Low battery" if low_bat else "MQTT idle timeout")
                     self._exit_mqtt_yield(reason)
+                    move_stick = max(abs(raw_vx), abs(raw_vy), abs(raw_vyaw)) > 0.15
+                    if self.mode_state == "STAND" and ((reason == "PS4 override" and move_stick) or (reason == "MQTT idle timeout" and self.pre_yield_mode == "WALK")):
+                        self.mode_state = "WALK"
+                        self.foot_raise = self.WALK_FOOT_RAISE
+                        self.pitch = self.roll = self.yaw = 0.0
+                        self.body_height = 0.0
+                        logger.info("[MODE] >>> WALKING MODE (auto-restored on %s) <<<", reason)
 
                 if self.mqtt_yield:
                     # Do NOT send HighCmd to port 8082 while yielded; only receive telemetry
